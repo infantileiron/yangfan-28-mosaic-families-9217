@@ -10,6 +10,7 @@ from src.business.profile import PROFILE
 from src.config.settings import ARTIFACTS, Session
 from src.constants.workflow import Stage
 from src.models.base import new_id, utcnow
+from src.models.calibration import CalibrationRecord
 from src.models.dataset import Dataset
 from src.models.run import Run
 from src.services.audit import record
@@ -23,10 +24,17 @@ MAX_ATTEMPTS = 3
 
 def claim():
     expired = utcnow() - LEASE
-    stale = and_(Run.status == Stage.RUNNING.value, Run.started_at < expired)
-    available = or_(Run.status == Stage.QUEUED.value, stale)
+    stale_lease = and_(Run.status == Stage.RUNNING.value, Run.started_at < expired)
+    # 已被校准撤回标记失效的单不再参与调度，由重算单接管。
+    available = and_(
+        Run.stale.is_(False),
+        or_(Run.status == Stage.QUEUED.value, stale_lease),
+    )
     with Session.begin() as db:
-        exhausted = db.scalars(select(Run).where(stale, Run.attempts >= MAX_ATTEMPTS).with_for_update(skip_locked=True))
+        exhausted = db.scalars(
+            select(Run).where(stale_lease, Run.attempts >= MAX_ATTEMPTS)
+            .with_for_update(skip_locked=True)
+        )
         for run in exhausted:
             run.status = Stage.FAILED.value
             run.error = "后台任务多次中断。请提交新的计算单。"
@@ -43,7 +51,21 @@ def claim():
         run.started_at = utcnow()
         run.attempts += 1
         dataset = db.get(Dataset, run.dataset_id)
-        return run.id, run.lease, run.parameter, dataset.rows
+        # 以分族单登记的校准依赖快照为准取读数，保证撤回前后口径一致。
+        scope = run.calibration_scope or []
+        readings = []
+        if scope:
+            records = db.scalars(select(CalibrationRecord).where(CalibrationRecord.id.in_(scope)))
+            readings = [
+                {
+                    "id": item.id,
+                    "instrument_code": item.instrument_code,
+                    "swatch_code": item.swatch_code,
+                    **item.values,
+                }
+                for item in records
+            ]
+        return run.id, run.lease, run.parameter, dataset.rows, run.reference_instrument, readings
 
 
 def verify_result(result):
@@ -62,16 +84,16 @@ def verify_result(result):
 
 
 def execute(job):
-    run_id, lease, parameter, rows = job
+    run_id, lease, parameter, rows, reference_instrument, readings = job
     artifact = None
     result = None
     error = None
     try:
-        result = verify_result(analyze(rows, parameter))
+        result = verify_result(analyze(rows, parameter, reference_instrument, readings))
         artifact = f"{run_id}-{lease}.csv"
         path = ARTIFACTS / artifact
         temporary = path.with_suffix(".tmp")
-        temporary.write_text("\ufeff" + render_csv(result["rows"], result_keys(), protect=True), encoding="utf-8")
+        temporary.write_text("﻿" + render_csv(result["rows"], result_keys(), protect=True), encoding="utf-8")
         temporary.replace(path)
     except ValueError as exc:
         error = str(exc)
@@ -82,6 +104,20 @@ def execute(job):
         result = None
     stage = Stage.FAILED.value if error else Stage.SUCCEEDED.value
     with Session.begin() as db:
+        run = db.get(Run, run_id)
+        if run is not None and run.stale:
+            # 计算期间依赖的校准记录被撤回：旧结果不发布，终态置 failed 并由重算单接管。
+            if artifact:
+                (ARTIFACTS / artifact).unlink(missing_ok=True)
+            db.execute(update(Run).where(Run.id == run_id).values(
+                status=Stage.FAILED.value,
+                result=None,
+                artifact=None,
+                error="依赖的校准记录在计算期间撤回，本单结果已废弃，以重算单为准。",
+                finished_at=utcnow(),
+            ))
+            record(db, "worker", "run_discarded_stale", run_id)
+            return
         change = db.execute(update(Run).where(Run.id == run_id, Run.lease == lease, Run.status == Stage.RUNNING.value).values(
             status=stage, result=result, artifact=artifact if not error else None, error=error, finished_at=utcnow(),
         ))

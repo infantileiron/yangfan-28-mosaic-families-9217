@@ -17,3 +17,12 @@ class Stage(str, Enum):
 class Decision(str, Enum):
     APPROVE = "approve"
     HOLD = "hold"
+
+
+class CalibrationStatus(str, Enum):
+    ACTIVE = "active"
+    WITHDRAWN = "withdrawn"
+
+
+class HoldReason(str, Enum):
+    DISCONNECTED = "disconnected"

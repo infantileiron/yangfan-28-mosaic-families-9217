@@ -46,6 +46,8 @@ def describe_families(swatches, weights, labels):
                 "sample_id": sample_id,
                 "source_tray": swatch["source_tray"],
                 "side_mm": int(swatch["side_mm"]),
+                "instrument_code": swatch["instrument_code"],
+                "aligned": swatch.get("aligned", True),
                 "family": family,
                 "representative_id": representative,
                 "same_family_share": round(float(share[offset]), 5),

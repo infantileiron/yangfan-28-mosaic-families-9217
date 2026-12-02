@@ -5,8 +5,8 @@ from sqlalchemy.exc import IntegrityError
 from src.config.settings import Session
 from src.constants.workflow import Decision, Stage
 from src.models.review import Review
+from src.models.run import Run
 from src.schemas.resources import review_view
-from src.services import runs
 from src.services.audit import record
 
 
@@ -21,7 +21,12 @@ def list_reviews():
 
 def sign(run_id, body, reviewer):
     with Session.begin() as db:
-        run = runs.require(db, run_id)
+        # 行锁与撤回流程互斥：撤回一旦提交，stale 在此立即可见并拒绝签发。
+        run = db.get(Run, run_id, with_for_update=True)
+        if run is None:
+            raise HTTPException(404, "计算单不存在。")
+        if run.stale:
+            raise HTTPException(409, "依赖的校准记录已撤回，旧分族结果已失效，重算成功前不得签发交接。")
         if run.status != Stage.SUCCEEDED.value:
             raise HTTPException(409, "计算成功后才能签审。")
         if lookup(db, run_id) is not None:

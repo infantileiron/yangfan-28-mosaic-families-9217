@@ -43,6 +43,11 @@ router.add_api_route("/runs/{run_id}/csv", exports.download, methods=["GET"])
 router.add_api_route("/runs/{run_id}/handoff.csv", exports.signed_download, methods=["GET"])
 
 
+@router.post("/runs/{run_id}/recompute", status_code=202)
+def recompute_run(run_id: str, account=Depends(analyst)):
+    return runs.recompute(run_id, account.email)
+
+
 @router.post("/runs/{run_id}/review", status_code=201)
 def review_run(run_id: str, body: ReviewRequest, account=Depends(reviewer)):
     return reviews.sign(run_id, body, account.email)

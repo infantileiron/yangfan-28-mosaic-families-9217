@@ -1,7 +1,7 @@
 from itertools import groupby
 
 
-def fixture_board(rows, approved):
+def fixture_board(rows, approved, held_rows=None):
     authorized = set(approved)
     ordered = sorted(rows, key=lambda row: (row["family"], row["sample_id"]))
     fixtures = []
@@ -17,10 +17,16 @@ def fixture_board(rows, approved):
             "family": family,
             "representative_id": representative["sample_id"],
             "source_trays": sorted({row["source_tray"] for row in members}),
+            "instruments": sorted({row.get("instrument_code") for row in members if row.get("instrument_code")}),
             "sample_count": len(members),
             "boundary_sample_ids": border,
             "approved_sample_ids": approved_group,
             "fixture_release_ready": can_release,
             "ready_sample_ids": [sample for sample in approved_group if sample not in border] if can_release else [],
         })
-    return {"rows": ordered, "fixtures": fixtures}
+    held = held_rows or []
+    return {
+        "rows": ordered,
+        "fixtures": fixtures,
+        "held_sample_ids": [row["sample_id"] for row in held],
+    }

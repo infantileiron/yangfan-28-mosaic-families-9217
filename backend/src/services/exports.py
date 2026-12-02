@@ -15,6 +15,8 @@ def result_keys():
 def download(run_id):
     with Session() as db:
         run = runs.require(db, run_id)
+        if run.stale:
+            raise HTTPException(409, "依赖的校准记录已撤回，旧分族结果已失效，重算成功前不导出旧结果。")
         if not run.artifact:
             raise HTTPException(409, "计算完成后才能导出。")
         path = ARTIFACTS / run.artifact
@@ -26,6 +28,8 @@ def download(run_id):
 def signed_download(run_id):
     with Session() as db:
         run = runs.require(db, run_id)
+        if run.stale:
+            raise HTTPException(409, "依赖的校准记录已撤回，旧分族结果已失效，交接单暂停发放，重算成功后恢复。")
         review = reviews.lookup(db, run_id)
         if review is None or review.decision != Decision.APPROVE.value:
             raise HTTPException(409, "复核员签发后才能下载交接单。")
@@ -36,7 +40,7 @@ def signed_download(run_id):
         ]
         contents = render_csv(rows, result_keys() + ["reviewer", "review_note"], protect=True)
         return Response(
-            "\ufeff" + contents,
+            "﻿" + contents,
             media_type="text/csv",
             headers={"Content-Disposition": f'attachment; filename="{run_id}-handoff.csv"'},
         )

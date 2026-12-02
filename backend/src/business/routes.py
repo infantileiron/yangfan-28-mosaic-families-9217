@@ -13,8 +13,16 @@ router = APIRouter()
 def read_fixtures(run_id: str):
     with Session() as db:
         run = runs.require(db, run_id)
+        if run.stale:
+            raise HTTPException(409, "依赖的校准记录已撤回，旧分族结果已失效，正在等待重算，暂不交接。")
         if run.status != Stage.SUCCEEDED.value or run.result is None:
             raise HTTPException(409, "计算完成后才能读取夹具族计划。")
         review = reviews.lookup(db, run_id)
         approved = review.samples if review and review.decision == Decision.APPROVE.value else []
-        return {"run_id": run.id, **fixture_board(run.result["rows"], approved)}
+        board = fixture_board(run.result["rows"], approved, run.result.get("held_rows", []))
+        return {
+            "run_id": run.id,
+            "reference_instrument": run.reference_instrument,
+            "held_rows": run.result.get("held_rows", []),
+            **board,
+        }

@@ -25,6 +25,7 @@
   "columns": [
     {"key":"sample_id","label":"拼样编号","type":"text"},
     {"key":"source_tray","label":"来料托盘","type":"text"},
+    {"key":"instrument_code","label":"试铺仪编号","type":"text"},
     {"key":"side_mm","label":"样片边长（mm）","type":"number","min":30,"max":600},
     {"key":"rotation_match","label":"90° 旋转重合度","type":"number","min":0,"max":1},
     {"key":"mirror_match","label":"镜像重合度","type":"number","min":0,"max":1},
@@ -36,7 +37,9 @@
   "result_columns": [
     {"key":"sample_id","label":"拼样编号"},
     {"key":"source_tray","label":"来料托盘"},
+    {"key":"instrument_code","label":"试铺仪编号"},
     {"key":"side_mm","label":"夹具边长（mm）"},
+    {"key":"aligned","label":"是否对齐基准标尺"},
     {"key":"family","label":"夹具族"},
     {"key":"representative_id","label":"族内代表样"},
     {"key":"same_family_share","label":"族内相似边权占比"},
@@ -54,7 +57,21 @@
       {"sample_id":"YP-M12","key":"family","value":"F-01"},
       {"sample_id":"YP-M12","key":"representative_id","value":"YP-M10"},
       {"sample_id":"YP-M51","key":"family","value":"F-02"},
-      {"sample_id":"YP-M50","key":"is_representative","value":true}
+      {"sample_id":"YP-M50","key":"is_representative","value":true},
+      {"sample_id":"YP-M10","key":"aligned","value":true}
     ]
+  },
+  "calibration": {
+    "reference_label": "基准试铺仪",
+    "channels": [
+      {"key":"rotation_match","label":"90° 旋转重合度","min":0,"max":1},
+      {"key":"mirror_match","label":"镜像重合度","min":0,"max":1},
+      {"key":"vertical_continuity","label":"纵向拼缝连续度","min":0,"max":1},
+      {"key":"horizontal_continuity","label":"横向拼缝连续度","min":0,"max":1},
+      {"key":"interior_density","label":"内部色粒覆盖率","min":0,"max":1}
+    ],
+    "held_decision": "留待校准",
+    "withdraw_audit": "calibration_withdrawn",
+    "recompute_audit": "run_recomputed"
   }
 }
